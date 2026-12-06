@@ -1098,6 +1098,9 @@ static void runSlotMachine() {
 // ---------------------------------------------------------------------------
 // Example game: Lucky Dice (simple starter game for beginners)
 // ---------------------------------------------------------------------------
+static const int DICE_SIDES[] = {4,6,8,10,12,20,3,5,16,24,30,100,7,9,11,13,14,15,17,18,19,22,34,50,60};
+static const int DICE_SIDES_COUNT = sizeof(DICE_SIDES) / sizeof(DICE_SIDES[0]);
+
 static void drawDiceValueBox(int16_t x, int16_t y, int16_t w, int16_t h, int value, bool empty) {
   tft.fillRoundRect(x, y, w, h, 8, TFT_WHITE);
   tft.drawRoundRect(x, y, w, h, 8, C_GOLD);
@@ -1107,22 +1110,13 @@ static void drawDiceValueBox(int16_t x, int16_t y, int16_t w, int16_t h, int val
     tft.drawString("?", x + w / 2, y + h / 2 + 1, 4);
   } else {
     tft.setTextColor(TFT_RED, TFT_WHITE);
-    int font = (value >= 10) ? 4 : 4; // font 4 fits up to 2 digits in 44px box
-    if (value >= 100) font = 2;
-    // Use font 2 for 2-digit numbers to be safe in narrow boxes
-    if (value >= 10) font = 2;
-    else font = 4;
+    int font = (value >= 10) ? 2 : 4;
     tft.drawString(String(value), x + w / 2, y + h / 2 + 1, font);
   }
 }
 
-static void drawDiceScreen(int sides, int diceCount, const int *values, bool hasRoll, int rolls, int total) {
-  tft.fillScreen(C_BG);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(C_GOLD, C_BG);
-  tft.drawString("LUCKY DICE", SCREEN_W / 2, 6, 4);
-
-  // Config row
+static void drawDiceControls(int sides, int diceCount) {
+  // Config labels
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TFT_WHITE, C_BG);
   tft.drawString("Sides", 60, 44, 2);
@@ -1151,31 +1145,37 @@ static void drawDiceScreen(int sides, int diceCount, const int *values, bool has
   tft.fillRect(200, 54, 40, 24, C_BG);
   tft.setTextColor(TFT_CYAN, C_BG);
   tft.drawString(String(diceCount), 220, 66, 2);
+}
 
-  // Dice values
+static void drawDiceValues(int diceCount, const int *values, bool hasRoll) {
+  // clear dice area
+  tft.fillRect(0, 86, 320, 62, C_BG);
   int16_t boxW = 44;
   int16_t boxH = 50;
   int16_t gap = 6;
   int16_t totalW = diceCount * boxW + (diceCount - 1) * gap;
   int16_t startX = (SCREEN_W - totalW) / 2;
-  int sum = 0;
   for (int i = 0; i < diceCount; i++) {
     drawDiceValueBox(startX + i * (boxW + gap), 92, boxW, boxH, values[i], !hasRoll);
-    if (hasRoll) sum += values[i];
   }
+}
 
-  // Stats
+static void drawDiceStats(int diceCount, const int *values, bool hasRoll, int rolls, int total) {
   tft.fillRect(0, 152, 320, 34, C_BG);
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(TFT_CYAN, C_BG);
   if (hasRoll) {
+    int sum = 0;
+    for (int i = 0; i < diceCount; i++) sum += values[i];
     tft.drawString("Roll sum: " + String(sum), SCREEN_W / 2, 154, 2);
   } else {
     tft.drawString("Pick dice and tap ROLL", SCREEN_W / 2, 154, 2);
   }
   String stats = "Rolls: " + String(rolls) + "   Total: " + String(total);
   tft.drawString(stats, SCREEN_W / 2, 170, 2);
+}
 
+static void drawDiceButtons() {
   // ROLL button (centered text)
   tft.fillRoundRect(40, 194, 120, 38, 8, TFT_GREEN);
   tft.drawRoundRect(40, 194, 120, 38, 8, TFT_WHITE);
@@ -1190,8 +1190,20 @@ static void drawDiceScreen(int sides, int diceCount, const int *values, bool has
   tft.drawString("MENU", 235, 213, 2);
 }
 
+static void drawDiceScreen(int sides, int diceCount, const int *values, bool hasRoll, int rolls, int total) {
+  tft.fillScreen(C_BG);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(C_GOLD, C_BG);
+  tft.drawString("LUCKY DICE", SCREEN_W / 2, 6, 4);
+  drawDiceControls(sides, diceCount);
+  drawDiceValues(diceCount, values, hasRoll);
+  drawDiceStats(diceCount, values, hasRoll, rolls, total);
+  drawDiceButtons();
+}
+
 static void runLuckyDice() {
-  int sides = 6;
+  int sidesIndex = 1; // d6 default (index in DICE_SIDES)
+  int sides = DICE_SIDES[sidesIndex];
   int diceCount = 1;
   int rolls = 0;
   int total = 0;
@@ -1213,46 +1225,65 @@ static void runLuckyDice() {
       return; // back to menu
     }
 
-    // Sides minus/plus
+    // Sides minus/plus (cycle through DICE_SIDES list in given order)
     if (inRect(tp.x, tp.y, 10, 54, 28, 24)) {
-      if (sides > 2) { sides--; sndBeep(500, 30); drawDiceScreen(sides, diceCount, values, hasRoll, rolls, total); }
+      sidesIndex = (sidesIndex - 1 + DICE_SIDES_COUNT) % DICE_SIDES_COUNT;
+      sides = DICE_SIDES[sidesIndex];
+      sndBeep(500, 30);
+      drawDiceControls(sides, diceCount);
       delay(120); continue;
     }
     if (inRect(tp.x, tp.y, 82, 54, 28, 24)) {
-      if (sides < 20) { sides++; sndBeep(600, 30); drawDiceScreen(sides, diceCount, values, hasRoll, rolls, total); }
+      sidesIndex = (sidesIndex + 1) % DICE_SIDES_COUNT;
+      sides = DICE_SIDES[sidesIndex];
+      sndBeep(600, 30);
+      drawDiceControls(sides, diceCount);
       delay(120); continue;
     }
 
     // Count minus/plus
     if (inRect(tp.x, tp.y, 170, 54, 28, 24)) {
-      if (diceCount > 1) { diceCount--; sndBeep(500, 30); drawDiceScreen(sides, diceCount, values, hasRoll, rolls, total); }
+      if (diceCount > 1) {
+        diceCount--;
+        sndBeep(500, 30);
+        drawDiceControls(sides, diceCount);
+        drawDiceValues(diceCount, values, hasRoll);
+        drawDiceStats(diceCount, values, hasRoll, rolls, total);
+      }
       delay(120); continue;
     }
     if (inRect(tp.x, tp.y, 242, 54, 28, 24)) {
-      if (diceCount < 6) { diceCount++; sndBeep(600, 30); drawDiceScreen(sides, diceCount, values, hasRoll, rolls, total); }
+      if (diceCount < 6) {
+        diceCount++;
+        sndBeep(600, 30);
+        drawDiceControls(sides, diceCount);
+        drawDiceValues(diceCount, values, hasRoll);
+        drawDiceStats(diceCount, values, hasRoll, rolls, total);
+      }
       delay(120); continue;
     }
 
     // ROLL
     if (inRect(tp.x, tp.y, 40, 194, 120, 38)) {
-      // roll animation
+      // roll animation (update only values/stats to avoid flashing)
+      hasRoll = true;
       for (int i = 0; i < 10; i++) {
         for (int d = 0; d < diceCount; d++) values[d] = random(1, sides + 1);
-        hasRoll = true;
-        drawDiceScreen(sides, diceCount, values, hasRoll, rolls, total);
-        sndBeep(300 + i * 50, 25);
-        delay(45);
+        drawDiceValues(diceCount, values, hasRoll);
+        drawDiceStats(diceCount, values, hasRoll, rolls, total);
+        sndBeep(300 + i * 50, 20);
+        delay(40);
       }
       int sum = 0;
       for (int d = 0; d < diceCount; d++) {
         values[d] = random(1, sides + 1);
         sum += values[d];
       }
-      hasRoll = true;
       rolls++;
       total += sum;
-      sndBeep(900, 120);
-      drawDiceScreen(sides, diceCount, values, hasRoll, rolls, total);
+      sndBeep(900, 100);
+      drawDiceValues(diceCount, values, hasRoll);
+      drawDiceStats(diceCount, values, hasRoll, rolls, total);
       delay(200);
     }
 

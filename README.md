@@ -4,7 +4,7 @@ A beginner-friendly touchscreen game launcher for the **ESP32-2432S028R "Cheap Y
 
 It starts with a simple **game menu** and includes:
 - **Slot Machine** (3 reels, jackpot, sounds, fireworks/coin celebration)
-- **Lucky Dice** (pick d2-d20 and 1-6 dice; starter example game)
+- **Lucky Dice** (pick from common/unusual dice types including d4-d100 and 1-6 dice; starter example game)
 - **Reaction Test** (tap when the screen turns green)
 - **Pong** (single-player paddle game)
 - **Breakout** (brick-breaking game)
