@@ -1409,7 +1409,7 @@ static void runPong() {
   tft.fillScreen(C_BG);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(0x8410, C_BG);
-  tft.drawString("Touch to move paddle. MENU top-right", 4, 2, 1);
+  tft.drawString("Touch/drag anywhere to move paddle", 4, 2, 1);
 
   // menu button
   tft.fillRoundRect(260, 2, 56, 20, 4, 0x2104);
@@ -1418,20 +1418,31 @@ static void runPong() {
   tft.setTextColor(TFT_WHITE, 0x2104);
   tft.drawString("MENU", 288, 12, 1);
 
-  bool wasPressed = false;
+  bool touchActive = false;
+  int16_t touchStartX = 0;
+  int16_t paddleStartX = paddleX;
   while (true) {
     // erase old
     tft.fillRect((int)ballX - 4, (int)ballY - 4, 9, 9, C_BG);
     tft.fillRect(paddleX, paddleY, paddleW, paddleH, C_BG);
 
-    // input
+    // input (relative: drag anywhere to move paddle)
     TouchPoint tp = readTouch();
     if (tp.pressed) {
       if (inRect(tp.x, tp.y, 260, 2, 56, 20)) {
         sndBeep(600, 40);
         return;
       }
-      paddleX = constrain(tp.x - paddleW / 2, 0, SCREEN_W - paddleW);
+      if (!touchActive) {
+        touchActive = true;
+        touchStartX = tp.x;
+        paddleStartX = paddleX;
+      } else {
+        int16_t deltaX = tp.x - touchStartX;
+        paddleX = constrain(paddleStartX + deltaX, 0, SCREEN_W - paddleW);
+      }
+    } else {
+      touchActive = false;
     }
 
     // update ball
@@ -1476,10 +1487,11 @@ static void runPong() {
       ballX = SCREEN_W / 2; ballY = 120;
       ballVX = 2.2f; ballVY = 2.0f;
       score = 0;
+      touchActive = false;
       tft.fillScreen(C_BG);
       tft.setTextDatum(TL_DATUM);
       tft.setTextColor(0x8410, C_BG);
-      tft.drawString("Touch to move paddle. MENU top-right", 4, 2, 1);
+      tft.drawString("Touch/drag anywhere to move paddle", 4, 2, 1);
       tft.fillRoundRect(260, 2, 56, 20, 4, 0x2104);
       tft.drawRoundRect(260, 2, 56, 20, 4, 0x8410);
       tft.setTextDatum(MC_DATUM);
@@ -1550,6 +1562,14 @@ static void runBreakout() {
   tft.fillScreen(C_BG);
   drawHUD();
   drawBricks();
+  // Draw hint
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(0x8410, C_BG);
+  tft.drawString("Touch/drag anywhere to move paddle", 4, 18, 1);
+
+  bool touchActive = false;
+  int16_t touchStartX = 0;
+  int16_t paddleStartX = paddleX;
 
   while (true) {
     // erase
@@ -1559,7 +1579,16 @@ static void runBreakout() {
     TouchPoint tp = readTouch();
     if (tp.pressed) {
       if (inRect(tp.x, tp.y, 260, 2, 56, 20)) { sndBeep(600, 40); return; }
-      paddleX = constrain(tp.x - paddleW / 2, 0, SCREEN_W - paddleW);
+      if (!touchActive) {
+        touchActive = true;
+        touchStartX = tp.x;
+        paddleStartX = paddleX;
+      } else {
+        int16_t deltaX = tp.x - touchStartX;
+        paddleX = constrain(paddleStartX + deltaX, 0, SCREEN_W - paddleW);
+      }
+    } else {
+      touchActive = false;
     }
 
     ballX += ballVX;
@@ -1617,14 +1646,20 @@ static void runBreakout() {
             for (int i = 0; i < rows * cols; i++) bricks[i] = true;
             score = 0; lives = 3;
             ballX = SCREEN_W / 2; ballY = 160; ballVX = 2.0f; ballVY = -2.4f;
+            touchActive = false;
             tft.fillScreen(C_BG);
             drawHUD(); drawBricks();
+            tft.setTextDatum(TL_DATUM);
+            tft.setTextColor(0x8410, C_BG);
+            tft.drawString("Touch/drag anywhere to move paddle", 4, 18, 1);
+            while (readTouch().pressed) delay(10);
             break;
           }
           delay(20);
         }
       } else {
         ballX = SCREEN_W / 2; ballY = 160; ballVX = 2.0f; ballVY = -2.4f;
+        touchActive = false;
         drawHUD();
         delay(400);
       }
