@@ -2,6 +2,39 @@
 
 A touchscreen slot machine app for the **ESP32-2432S028R "Cheap Yellow Display" (CYD)**.
 
+## Installation (Flashing)
+
+This is firmware for the ESP32 board — you **flash** it to the CYD (you can’t install it by copying files to the SD card).
+
+### Option A: Arduino IDE (beginner-friendly)
+
+1. Install the **Arduino IDE**.
+2. Add ESP32 board support in Arduino IDE (Espressif ESP32 boards).
+3. Install these libraries (Library Manager):
+   - **TFT_eSPI** by Bodmer
+   - **XPT2046_Touchscreen** by Paul Stoffregen
+4. Configure TFT_eSPI for the CYD:
+   - Copy this repo’s `User_Setup_CYD.h` over your TFT_eSPI `User_Setup.h` (in your Arduino libraries folder), **or** apply the same settings manually.
+5. Open `cyd_slot_machine/cyd_slot_machine.ino` in Arduino IDE.
+6. Plug in the CYD via USB.
+7. In Arduino IDE, select board **ESP32 Dev Module** and the correct COM/serial port.
+8. Click **Upload**.
+
+If upload fails, try a different USB cable/port (data-capable cable) or lower upload speed.
+
+### Option B: PlatformIO
+
+1. Install VS Code + PlatformIO (or PlatformIO CLI).
+2. Open this project folder.
+3. Run:
+
+```bash
+pio run -t upload
+pio device monitor
+```
+
+PlatformIO will download the ESP32 toolchain and libraries automatically on first build.
+
 ## Features
 
 - **Landscape orientation** (320x240, rotation 1)
@@ -20,27 +53,11 @@ A touchscreen slot machine app for the **ESP32-2432S028R "Cheap Yellow Display" 
   - Many CYD setups use GPIO 26 as the audio/DAC output. If your board has an onboard speaker, confirm its pin.
   - If you have no speaker attached, the app still works (silent).
 
-## Build (PlatformIO)
+## Build Notes
 
-This project is set up for PlatformIO and includes TFT_eSPI build flags for the CYD, so no manual `User_Setup.h` editing is required.
-
-```bash
-# from this folder
-pio run -t upload
-pio device monitor
-```
-
-## Build (Arduino IDE)
-
-1. Install libraries:
-   - **TFT_eSPI** by Bodmer
-   - **XPT2046_Touchscreen** by Paul Stoffregen
-2. Configure TFT_eSPI for the CYD (edit `User_Setup.h` or use a CYD setup). The key pins are:
-   - TFT: MISO=12, MOSI=13, SCLK=14, CS=15, DC=2, RST=-1, BL=21
-   - Driver: ILI9341, 240x320
-3. Open `cyd_slot_machine/cyd_slot_machine.ino` in Arduino IDE.
-4. (Optional, for NTP daily refill) copy `cyd_slot_machine/secrets.example.h` to `cyd_slot_machine/secrets.h` and set your Wi-Fi credentials. `secrets.h` is gitignored.
-5. Select board **ESP32 Dev Module** and upload.
+- **PlatformIO:** this project includes TFT_eSPI build flags for the CYD in `platformio.ini`, so no manual `User_Setup.h` editing is required.
+- **Arduino IDE:** you must configure TFT_eSPI for the CYD (copy `User_Setup_CYD.h` over TFT_eSPI's `User_Setup.h`, or apply the same settings).
+- Optional Wi-Fi daily refill: copy `cyd_slot_machine/secrets.example.h` to `cyd_slot_machine/secrets.h` and set your credentials before flashing (`secrets.h` is gitignored).
 
 ## Wi-Fi / Daily Refill (optional)
 
