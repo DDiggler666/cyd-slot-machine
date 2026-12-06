@@ -5,6 +5,9 @@ A beginner-friendly touchscreen game launcher for the **ESP32-2432S028R "Cheap Y
 It starts with a simple **game menu** and includes:
 - **Slot Machine** (3 reels, jackpot, sounds, fireworks/coin celebration)
 - **Lucky Dice** (tiny starter example game)
+- **Reaction Test** (tap when the screen turns green)
+- **Pong** (single-player paddle game)
+- **Breakout** (brick-breaking game)
 
 The goal of this repo is to give beginners a working CYD project they can learn from and extend by adding their own games.
 
@@ -192,8 +195,10 @@ To calibrate:
 ## Controls
 
 - **Launcher:** tap a game card to open it.
-- **Slot Machine:** drag the red handle down (or tap the handle) to spin. Tap **MENU** to return to the launcher.
+- **Slot Machine:** drag/tap the handle to spin. Tap **MENU** to return.
 - **Lucky Dice:** tap **ROLL** to roll. Tap **MENU** to return.
+- **Reaction Test:** tap **START**, wait for green, tap fast.
+- **Pong / Breakout:** touch to move the paddle. Tap **MENU** to exit.
 
 ## Files
 

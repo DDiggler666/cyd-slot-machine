@@ -1177,6 +1177,359 @@ static void runLuckyDice() {
 }
 
 // ---------------------------------------------------------------------------
+// Game: Reaction Test
+// ---------------------------------------------------------------------------
+static void runReaction() {
+  int bestMs = -1;
+  tft.fillScreen(C_BG);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(C_GOLD, C_BG);
+  tft.drawString("REACTION TEST", SCREEN_W / 2, 10, 4);
+  tft.setTextColor(TFT_WHITE, C_BG);
+  tft.drawString("Tap START, wait for GREEN, then tap!", SCREEN_W / 2, 44, 2);
+
+  auto drawButtons = [&]() {
+    tft.fillRoundRect(40, 190, 120, 40, 8, TFT_GREEN);
+    tft.drawRoundRect(40, 190, 120, 40, 8, TFT_WHITE);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_BLACK, TFT_GREEN);
+    tft.drawString("START", 100, 210, 4);
+
+    tft.fillRoundRect(190, 190, 90, 40, 8, 0x2104);
+    tft.drawRoundRect(190, 190, 90, 40, 8, 0x8410);
+    tft.setTextColor(TFT_WHITE, 0x2104);
+    tft.drawString("MENU", 235, 210, 2);
+  };
+
+  auto drawStatus = [&](const String &msg, uint16_t color) {
+    tft.fillRect(0, 70, 320, 110, C_BG);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(color, C_BG);
+    tft.drawString(msg, SCREEN_W / 2, 110, 4);
+    if (bestMs >= 0) {
+      tft.setTextColor(TFT_CYAN, C_BG);
+      tft.drawString("Best: " + String(bestMs) + " ms", SCREEN_W / 2, 150, 2);
+    }
+  };
+
+  drawStatus("Press START", TFT_WHITE);
+  drawButtons();
+
+  bool wasPressed = false;
+  while (true) {
+    TouchPoint tp = readTouch();
+    if (!tp.pressed) { wasPressed = false; delay(15); continue; }
+    if (wasPressed) { delay(15); continue; }
+    wasPressed = true;
+
+    if (inRect(tp.x, tp.y, 190, 190, 90, 40)) {
+      sndBeep(600, 40);
+      return;
+    }
+
+    if (inRect(tp.x, tp.y, 40, 190, 120, 40)) {
+      // wait random time
+      drawStatus("Wait...", TFT_RED);
+      tft.fillRect(40, 190, 120, 40, C_BG); // hide start during test
+      uint32_t waitMs = random(1200, 3500);
+      uint32_t startWait = millis();
+      while (millis() - startWait < waitMs) {
+        TouchPoint t2 = readTouch();
+        if (t2.pressed) {
+          drawStatus("Too soon!", TFT_ORANGE);
+          sndBeep(150, 250);
+          drawButtons();
+          delay(300);
+          goto next_loop;
+        }
+        delay(10);
+      }
+
+      // GO
+      tft.fillRect(0, 70, 320, 110, TFT_GREEN);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(TFT_BLACK, TFT_GREEN);
+      tft.drawString("TAP NOW!", SCREEN_W / 2, 120, 4);
+      sndBeep(1000, 30);
+      uint32_t goTime = millis();
+      while (true) {
+        TouchPoint t3 = readTouch();
+        if (t3.pressed) {
+          int ms = (int)(millis() - goTime);
+          if (bestMs < 0 || ms < bestMs) bestMs = ms;
+          drawStatus(String(ms) + " ms", TFT_GREEN);
+          sndBeep(1200, 60);
+          drawButtons();
+          delay(300);
+          break;
+        }
+        delay(5);
+      }
+    }
+    next_loop:
+    delay(20);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Game: Pong (single player)
+// ---------------------------------------------------------------------------
+static void runPong() {
+  const int16_t paddleW = 60, paddleH = 8;
+  int16_t paddleX = SCREEN_W / 2 - paddleW / 2;
+  const int16_t paddleY = 220;
+  float ballX = SCREEN_W / 2, ballY = 120;
+  float ballVX = 2.2f, ballVY = 2.0f;
+  int score = 0;
+  int best = 0;
+
+  tft.fillScreen(C_BG);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(0x8410, C_BG);
+  tft.drawString("Touch to move paddle. MENU top-right", 4, 2, 1);
+
+  // menu button
+  tft.fillRoundRect(260, 2, 56, 20, 4, 0x2104);
+  tft.drawRoundRect(260, 2, 56, 20, 4, 0x8410);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_WHITE, 0x2104);
+  tft.drawString("MENU", 288, 12, 1);
+
+  bool wasPressed = false;
+  while (true) {
+    // erase old
+    tft.fillRect((int)ballX - 4, (int)ballY - 4, 9, 9, C_BG);
+    tft.fillRect(paddleX, paddleY, paddleW, paddleH, C_BG);
+
+    // input
+    TouchPoint tp = readTouch();
+    if (tp.pressed) {
+      if (inRect(tp.x, tp.y, 260, 2, 56, 20)) {
+        sndBeep(600, 40);
+        return;
+      }
+      paddleX = constrain(tp.x - paddleW / 2, 0, SCREEN_W - paddleW);
+    }
+
+    // update ball
+    ballX += ballVX;
+    ballY += ballVY;
+
+    if (ballX <= 4) { ballX = 4; ballVX = -ballVX; sndBeep(600, 10); }
+    if (ballX >= SCREEN_W - 5) { ballX = SCREEN_W - 5; ballVX = -ballVX; sndBeep(600, 10); }
+    if (ballY <= 24) { ballY = 24; ballVY = -ballVY; sndBeep(700, 10); }
+
+    // paddle hit
+    if (ballVY > 0 && ballY >= paddleY - 4 && ballY <= paddleY + paddleH && ballX >= paddleX - 2 && ballX <= paddleX + paddleW + 2) {
+      ballY = paddleY - 4;
+      ballVY = -ballVY;
+      float hit = (ballX - (paddleX + paddleW / 2.0f)) / (paddleW / 2.0f);
+      ballVX = constrain(ballVX + hit * 1.2f, -4.5f, 4.5f);
+      score++;
+      if (score > best) best = score;
+      sndBeep(900, 15);
+    }
+
+    // miss
+    if (ballY > SCREEN_H + 10) {
+      sndBeep(150, 200);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(TFT_RED, C_BG);
+      tft.fillRect(60, 90, 200, 60, C_BG);
+      tft.drawString("MISS! Score: " + String(score), SCREEN_W / 2, 110, 2);
+      tft.setTextColor(TFT_WHITE, C_BG);
+      tft.drawString("Tap to continue", SCREEN_W / 2, 135, 2);
+      delay(300);
+      // wait for tap
+      while (true) {
+        TouchPoint t2 = readTouch();
+        if (t2.pressed) {
+          if (inRect(t2.x, t2.y, 260, 2, 56, 20)) return;
+          break;
+        }
+        delay(20);
+      }
+      // reset
+      ballX = SCREEN_W / 2; ballY = 120;
+      ballVX = 2.2f; ballVY = 2.0f;
+      score = 0;
+      tft.fillScreen(C_BG);
+      tft.setTextDatum(TL_DATUM);
+      tft.setTextColor(0x8410, C_BG);
+      tft.drawString("Touch to move paddle. MENU top-right", 4, 2, 1);
+      tft.fillRoundRect(260, 2, 56, 20, 4, 0x2104);
+      tft.drawRoundRect(260, 2, 56, 20, 4, 0x8410);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(TFT_WHITE, 0x2104);
+      tft.drawString("MENU", 288, 12, 1);
+    }
+
+    // draw
+    tft.fillCircle((int)ballX, (int)ballY, 3, TFT_WHITE);
+    tft.fillRoundRect(paddleX, paddleY, paddleW, paddleH, 3, C_GOLD);
+
+    // score
+    tft.fillRect(4, 14, 120, 10, C_BG);
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(TFT_CYAN, C_BG);
+    tft.drawString("Score:" + String(score) + " Best:" + String(best), 4, 14, 1);
+
+    delay(16);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Game: Breakout
+// ---------------------------------------------------------------------------
+static void runBreakout() {
+  const int cols = 8, rows = 4;
+  const int bw = 36, bh = 14;
+  const int ox = 8, oy = 30;
+  bool bricks[rows * cols];
+  for (int i = 0; i < rows * cols; i++) bricks[i] = true;
+
+  int16_t paddleW = 56, paddleH = 8;
+  int16_t paddleX = SCREEN_W / 2 - paddleW / 2;
+  const int16_t paddleY = 224;
+  float ballX = SCREEN_W / 2, ballY = 160;
+  float ballVX = 2.0f, ballVY = -2.4f;
+  int score = 0;
+  int lives = 3;
+
+  auto drawBricks = [&]() {
+    for (int r = 0; r < rows; r++) {
+      for (int c = 0; c < cols; c++) {
+        int idx = r * cols + c;
+        int16_t x = ox + c * (bw + 2);
+        int16_t y = oy + r * (bh + 2);
+        if (bricks[idx]) {
+          uint16_t colors[] = {TFT_RED, 0xFD20, TFT_YELLOW, TFT_GREEN};
+          tft.fillRoundRect(x, y, bw, bh, 2, colors[r % 4]);
+        } else {
+          tft.fillRect(x, y, bw, bh, C_BG);
+        }
+      }
+    }
+  };
+
+  auto drawHUD = [&]() {
+    tft.fillRect(0, 0, 260, 18, C_BG);
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(TFT_WHITE, C_BG);
+    tft.drawString("Score:" + String(score) + "  Lives:" + String(lives), 4, 2, 2);
+    tft.fillRoundRect(260, 2, 56, 20, 4, 0x2104);
+    tft.drawRoundRect(260, 2, 56, 20, 4, 0x8410);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE, 0x2104);
+    tft.drawString("MENU", 288, 12, 1);
+  };
+
+  tft.fillScreen(C_BG);
+  drawHUD();
+  drawBricks();
+
+  while (true) {
+    // erase
+    tft.fillCircle((int)ballX, (int)ballY, 3, C_BG);
+    tft.fillRect(paddleX, paddleY, paddleW, paddleH, C_BG);
+
+    TouchPoint tp = readTouch();
+    if (tp.pressed) {
+      if (inRect(tp.x, tp.y, 260, 2, 56, 20)) { sndBeep(600, 40); return; }
+      paddleX = constrain(tp.x - paddleW / 2, 0, SCREEN_W - paddleW);
+    }
+
+    ballX += ballVX;
+    ballY += ballVY;
+
+    if (ballX <= 3) { ballX = 3; ballVX = -ballVX; sndBeep(500, 8); }
+    if (ballX >= SCREEN_W - 4) { ballX = SCREEN_W - 4; ballVX = -ballVX; sndBeep(500, 8); }
+    if (ballY <= 20) { ballY = 20; ballVY = -ballVY; sndBeep(500, 8); }
+
+    // paddle
+    if (ballVY > 0 && ballY >= paddleY - 4 && ballY <= paddleY + paddleH && ballX >= paddleX - 2 && ballX <= paddleX + paddleW + 2) {
+      ballY = paddleY - 4;
+      ballVY = -fabsf(ballVY);
+      float hit = (ballX - (paddleX + paddleW / 2.0f)) / (paddleW / 2.0f);
+      ballVX = constrain(ballVX + hit * 1.0f, -4.0f, 4.0f);
+      sndBeep(800, 10);
+    }
+
+    // bricks
+    for (int r = 0; r < rows; r++) {
+      for (int c = 0; c < cols; c++) {
+        int idx = r * cols + c;
+        if (!bricks[idx]) continue;
+        int16_t bx = ox + c * (bw + 2);
+        int16_t by = oy + r * (bh + 2);
+        if (ballX >= bx - 2 && ballX <= bx + bw + 2 && ballY >= by - 2 && ballY <= by + bh + 2) {
+          bricks[idx] = false;
+          ballVY = -ballVY;
+          score += 10;
+          sndBeep(1000, 15);
+          tft.fillRect(bx, by, bw, bh, C_BG);
+          drawHUD();
+          goto after_bricks;
+        }
+      }
+    }
+    after_bricks:
+
+    // miss
+    if (ballY > SCREEN_H + 8) {
+      lives--;
+      sndBeep(150, 200);
+      if (lives <= 0) {
+        tft.setTextDatum(MC_DATUM);
+        tft.setTextColor(TFT_RED, C_BG);
+        tft.drawString("GAME OVER", SCREEN_W / 2, 140, 4);
+        tft.setTextColor(TFT_WHITE, C_BG);
+        tft.drawString("Tap to restart, MENU to exit", SCREEN_W / 2, 170, 2);
+        delay(400);
+        while (true) {
+          TouchPoint t2 = readTouch();
+          if (t2.pressed) {
+            if (inRect(t2.x, t2.y, 260, 2, 56, 20)) return;
+            // restart
+            for (int i = 0; i < rows * cols; i++) bricks[i] = true;
+            score = 0; lives = 3;
+            ballX = SCREEN_W / 2; ballY = 160; ballVX = 2.0f; ballVY = -2.4f;
+            tft.fillScreen(C_BG);
+            drawHUD(); drawBricks();
+            break;
+          }
+          delay(20);
+        }
+      } else {
+        ballX = SCREEN_W / 2; ballY = 160; ballVX = 2.0f; ballVY = -2.4f;
+        drawHUD();
+        delay(400);
+      }
+    }
+
+    // win
+    bool any = false;
+    for (int i = 0; i < rows * cols; i++) if (bricks[i]) { any = true; break; }
+    if (!any) {
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(TFT_GREEN, C_BG);
+      tft.drawString("YOU WIN!", SCREEN_W / 2, 140, 4);
+      sndBeep(800, 100); sndBeep(1000, 100); sndBeep(1200, 200);
+      delay(1000);
+      for (int i = 0; i < rows * cols; i++) bricks[i] = true;
+      score += 100;
+      ballX = SCREEN_W / 2; ballY = 160; ballVX = 2.2f; ballVY = -2.6f;
+      tft.fillScreen(C_BG); drawHUD(); drawBricks();
+    }
+
+    // draw
+    tft.fillCircle((int)ballX, (int)ballY, 3, TFT_WHITE);
+    tft.fillRoundRect(paddleX, paddleY, paddleW, paddleH, 3, C_GOLD);
+    delay(16);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Launcher menu
 // ---------------------------------------------------------------------------
 struct GameEntry {
@@ -1186,39 +1539,46 @@ struct GameEntry {
 };
 
 static const GameEntry GAMES[] = {
-  {"Slot Machine", "Spin reels, win coins, hit the jackpot!", runSlotMachine},
-  {"Lucky Dice",   "Tap to roll a dice (starter example).",   runLuckyDice},
+  {"Slot Machine",  "Spin reels, win coins, hit the jackpot!", runSlotMachine},
+  {"Lucky Dice",    "Tap to roll a dice (starter example).",   runLuckyDice},
+  {"Reaction Test", "Wait for green, then tap fast!",          runReaction},
+  {"Pong",          "Touch to move paddle, bounce the ball.",  runPong},
+  {"Breakout",      "Break bricks with paddle and ball.",      runBreakout},
 };
 static const int GAME_COUNT = sizeof(GAMES) / sizeof(GAMES[0]);
+
+static const int16_t MENU_ITEM_Y = 58;
+static const int16_t MENU_ITEM_H = 32;
+static const int16_t MENU_ITEM_GAP = 4;
 
 static void drawMenu() {
   tft.fillScreen(C_BG);
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(C_GOLD, C_BG);
-  tft.drawString("CYD ARCADE", SCREEN_W / 2, 8, 4);
+  tft.drawString("CYD ARCADE", SCREEN_W / 2, 6, 4);
   tft.setTextColor(0xAD55, C_BG);
-  tft.drawString("Touch a game to play", SCREEN_W / 2, 40, 2);
+  tft.drawString("Touch a game to play", SCREEN_W / 2, 36, 2);
 
   for (int i = 0; i < GAME_COUNT; i++) {
-    int16_t y = 70 + i * 64;
-    tft.fillRoundRect(20, y, 280, 54, 8, 0x1082);
-    tft.drawRoundRect(20, y, 280, 54, 8, C_GOLD);
+    int16_t y = MENU_ITEM_Y + i * (MENU_ITEM_H + MENU_ITEM_GAP);
+    tft.fillRoundRect(14, y, 292, MENU_ITEM_H, 6, 0x1082);
+    tft.drawRoundRect(14, y, 292, MENU_ITEM_H, 6, C_GOLD);
     tft.setTextDatum(TL_DATUM);
     tft.setTextColor(TFT_WHITE, 0x1082);
-    tft.drawString(GAMES[i].name, 34, y + 8, 4);
+    tft.drawString(GAMES[i].name, 24, y + 2, 2);
     tft.setTextColor(0xAD55, 0x1082);
-    tft.drawString(GAMES[i].desc, 34, y + 34, 2);
+    tft.drawString(GAMES[i].desc, 24, y + 18, 1);
   }
 
   tft.setTextDatum(BC_DATUM);
   tft.setTextColor(0x8410, C_BG);
-  tft.drawString("Add more games in src/main.cpp (see README)", SCREEN_W / 2, 236, 1);
+  tft.drawString("Add more games in src/main.cpp (see README)", SCREEN_W / 2, 238, 1);
 }
 
 static int menuHit(int16_t x, int16_t y) {
   for (int i = 0; i < GAME_COUNT; i++) {
-    int16_t gy = 70 + i * 64;
-    if (inRect(x, y, 20, gy, 280, 54)) return i;
+    int16_t gy = MENU_ITEM_Y + i * (MENU_ITEM_H + MENU_ITEM_GAP);
+    if (inRect(x, y, 14, gy, 292, MENU_ITEM_H)) return i;
   }
   return -1;
 }
