@@ -1343,6 +1343,10 @@ static void runReaction() {
     }
 
     if (inRect(tp.x, tp.y, 40, 190, 120, 40)) {
+      // wait for finger release after pressing START
+      while (readTouch().pressed) delay(10);
+      delay(100);
+
       // wait random time
       drawStatus("Wait...", TFT_RED);
       tft.fillRect(40, 190, 120, 40, C_BG); // hide start during test
@@ -1354,7 +1358,9 @@ static void runReaction() {
           drawStatus("Too soon!", TFT_ORANGE);
           sndBeep(150, 250);
           drawButtons();
-          delay(300);
+          // wait for release before continuing
+          while (readTouch().pressed) delay(10);
+          delay(200);
           goto next_loop;
         }
         delay(10);
@@ -1374,8 +1380,10 @@ static void runReaction() {
           if (bestMs < 0 || ms < bestMs) bestMs = ms;
           drawStatus(String(ms) + " ms", TFT_GREEN);
           sndBeep(1200, 60);
+          // wait for release before showing buttons
+          while (readTouch().pressed) delay(10);
           drawButtons();
-          delay(300);
+          delay(200);
           break;
         }
         delay(5);
