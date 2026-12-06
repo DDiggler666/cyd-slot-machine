@@ -1,0 +1,15 @@
+# Wi-Fi credentials (keep local only)
+src/secrets.h
+cyd_slot_machine/secrets.h
+
+# PlatformIO / Arduino build outputs
+.pio/
+build/
+*.bin
+*.elf
+*.map
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/
