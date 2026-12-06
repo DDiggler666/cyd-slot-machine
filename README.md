@@ -1,6 +1,12 @@
-# CYD Slot Machine (ESP32-2432S028R)
+# CYD Arcade (ESP32-2432S028R)
 
-A touchscreen slot machine app for the **ESP32-2432S028R "Cheap Yellow Display" (CYD)**.
+A beginner-friendly touchscreen game launcher for the **ESP32-2432S028R "Cheap Yellow Display" (CYD)**.
+
+It starts with a simple **game menu** and includes:
+- **Slot Machine** (3 reels, jackpot, sounds, fireworks/coin celebration)
+- **Lucky Dice** (tiny starter example game)
+
+The goal of this repo is to give beginners a working CYD project they can learn from and extend by adding their own games.
 
 ## Installation (Flashing)
 
@@ -37,12 +43,13 @@ PlatformIO will download the ESP32 toolchain and libraries automatically on firs
 
 ## Features
 
+- **Launcher menu** — tap a game to play, tap **MENU** to return
 - **Landscape orientation** (320x240, rotation 1)
-- **Touchscreen handle pull** — touch and drag the red knob down to spin
-- **3 animated reels** with staggered stops
-- **Sound effects** via the onboard/speaker DAC pin (GPIO 26)
-- **Win celebration** — fireworks burst + gold coin rain animation
-- **Running totals** — credits, last win, and cumulative winnings (saved to NVS)
+- **Touchscreen controls** (drag the slot handle, tap buttons)
+- **Sound effects** via speaker/buzzer pin (GPIO 26)
+- **Slot Machine** — 3 animated reels, payouts, JACKPOT 777, fireworks + coin rain celebration
+- **Persistent totals** — slot credits/winnings saved to NVS (ESP32 flash)
+- **Lucky Dice** — small example game to copy when making your own
 
 ## Hardware
 
@@ -78,6 +85,80 @@ Notes:
 - If `secrets.h` is not present, the game still compiles and runs; credits auto-refill when you run out.
 - Time sync uses `pool.ntp.org` / `time.nist.gov` (UTC). This is only for day-boundary refill.
 
+## How to Add a New Game (beginner guide)
+
+This project uses a simple "Option 1" setup: **one firmware, multiple games**. To add a game, you edit the code and reflash the CYD.
+
+### 1) Open the code
+
+- Arduino IDE: open `cyd_slot_machine/cyd_slot_machine.ino`
+- PlatformIO: open `src/main.cpp`
+
+(The `.ino` and `src/main.cpp` are kept in sync.)
+
+### 2) Copy the example game
+
+Find `runLuckyDice()` in the code. It is a small example game. Copy it and rename it, for example:
+
+```cpp
+static void runMyGame() {
+  tft.fillScreen(C_BG);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_WHITE, C_BG);
+  tft.drawString("MY GAME", SCREEN_W / 2, 40, 4);
+  tft.drawString("Touch MENU to go back", SCREEN_W / 2, 80, 2);
+
+  // Draw a MENU button
+  tft.fillRoundRect(110, 180, 100, 40, 8, 0x2104);
+  tft.drawRoundRect(110, 180, 100, 40, 8, TFT_WHITE);
+  tft.setTextColor(TFT_WHITE, 0x2104);
+  tft.drawString("MENU", 160, 200, 2);
+
+  bool wasPressed = false;
+  while (true) {
+    TouchPoint tp = readTouch();
+    if (!tp.pressed) { wasPressed = false; delay(20); continue; }
+    if (wasPressed) { delay(20); continue; }
+    wasPressed = true;
+
+    // If MENU button touched, return to launcher
+    if (inRect(tp.x, tp.y, 110, 180, 100, 40)) {
+      sndBeep(600, 40);
+      return;
+    }
+
+    // TODO: add your game logic here
+  }
+}
+```
+
+### 3) Add it to the game list
+
+Find the `GAMES[]` array and add a new entry:
+
+```cpp
+static const GameEntry GAMES[] = {
+  {"Slot Machine", "Spin reels, win coins, hit the jackpot!", runSlotMachine},
+  {"Lucky Dice",   "Tap to roll a dice (starter example).",   runLuckyDice},
+  {"My Game",      "My first CYD game!",                      runMyGame}, // <-- new
+};
+```
+
+That's it — no other menu code changes needed. The menu draws entries from this list.
+
+### 4) Build and flash
+
+Upload again with Arduino IDE or PlatformIO. Your new game will appear on the menu.
+
+### Tips for beginners
+
+- Start small: draw text/buttons first, then add touch, then add game logic.
+- Use `readTouch()` to get touch coordinates (`tp.x`, `tp.y`, `tp.pressed`).
+- Use `inRect(x, y, rx, ry, rw, rh)` to check button touches.
+- Use `sndBeep(freq, ms)` for quick sounds.
+- Always give the player a way back to the menu (`return;`).
+- If the screen looks wrong, check `tft.setRotation(1)` and touch calibration.
+
 ## Touch calibration
 
 Touch calibration varies slightly between CYD boards. If the handle doesn't respond where you tap, adjust these constants near the top of `src/main.cpp`:
@@ -110,9 +191,9 @@ To calibrate:
 
 ## Controls
 
-- **Pull the handle:** touch the red knob/handle area on the right and drag down, then release.
-- **Quick spin:** a quick tap on the handle also triggers a spin.
-- The handle springs back automatically after a pull.
+- **Launcher:** tap a game card to open it.
+- **Slot Machine:** drag the red handle down (or tap the handle) to spin. Tap **MENU** to return to the launcher.
+- **Lucky Dice:** tap **ROLL** to roll. Tap **MENU** to return.
 
 ## Files
 

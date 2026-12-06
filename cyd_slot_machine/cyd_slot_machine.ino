@@ -510,6 +510,19 @@ static void drawPaytable() {
   tft.drawString("LEM=$40  CHR=$20  2x=bonus", 10, y + 22, 1);
 }
 
+static void drawMenuButton() {
+  // small menu button in footer-right
+  tft.fillRoundRect(250, 206, 60, 28, 4, 0x2104);
+  tft.drawRoundRect(250, 206, 60, 28, 4, 0x8410);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_WHITE, 0x2104);
+  tft.drawString("MENU", 280, 220, 2);
+}
+
+static bool menuButtonTouched(int16_t x, int16_t y) {
+  return inRect(x, y, 250, 206, 60, 28);
+}
+
 static void drawUI() {
   tft.fillScreen(C_BG);
   drawHeader();
@@ -518,6 +531,7 @@ static void drawUI() {
   drawPaytable();
   drawHandle(knobOffset);
   drawFooter("Pull the handle to spin!", 0xAD55);
+  drawMenuButton();
 }
 
 // ---------------------------------------------------------------------------
@@ -947,11 +961,293 @@ static void resetCredits() {
   sndBeep(900, 100);
 }
 
+
+// ---------------------------------------------------------------------------
+// Menu / Launcher
+// ---------------------------------------------------------------------------
+
+static void runSlotMachine() {
+  game.spinning = false;
+  drawUI();
+  drawMenuButton();
+  drawFooter("Pull handle to spin!", 0xAD55);
+
+  bool wasPressed = false;
+  unsigned long lastTouchMs = 0;
+
+  while (true) {
+    sndUpdate();
+
+    // Periodic daily-refill check (works when NTP time is available).
+    static unsigned long lastDayCheck = 0;
+    if (millis() - lastDayCheck > 60000) {
+      lastDayCheck = millis();
+      maybeDailyRefill();
+    }
+
+    if (game.spinning) {
+      delay(10);
+      continue;
+    }
+
+    TouchPoint tp = readTouch();
+    unsigned long now = millis();
+
+    // Basic debounce / rate limit
+    if (tp.pressed && (now - lastTouchMs < 30)) {
+      continue;
+    }
+    if (tp.pressed) lastTouchMs = now;
+
+    // Handle touch release
+    if (!tp.pressed && wasPressed) {
+      wasPressed = false;
+      if (pulling) {
+        pulling = false;
+        if (knobOffset > 40) {
+          // Pulled far enough: spin!
+          doSpin();
+          drawMenuButton();
+        } else if (knobOffset < 6) {
+          // Quick tap on handle: auto-pull + spin for convenience.
+          doSpin();
+          drawMenuButton();
+        } else {
+          // Partial pull: spring back without spinning.
+          for (int o = knobOffset; o >= 0; o -= 10) {
+            knobOffset = o;
+            drawHandle(knobOffset);
+            delay(10);
+          }
+          knobOffset = 0;
+          drawHandle(knobOffset);
+        }
+      }
+      delay(20);
+      continue;
+    }
+
+    if (!tp.pressed) {
+      wasPressed = false;
+      delay(20);
+      continue;
+    }
+
+    // Touch is pressed
+    if (!wasPressed) {
+      wasPressed = true;
+
+      // Menu button
+      if (menuButtonTouched(tp.x, tp.y)) {
+        sndBeep(600, 40);
+        return; // back to launcher menu
+      }
+
+      // If out of credits, auto-refill happens in doSpin(), but also allow tap on footer.
+      if (game.credits < BET_AMOUNT && inRect(tp.x, tp.y, 0, 195, 250, 45)) {
+        resetCredits();
+        drawMenuButton();
+        delay(250);
+        continue;
+      }
+
+      // Check if touch is on the knob/handle area to start pull
+      int16_t knobY = HANDLE_TOP_Y + knobOffset;
+      bool onKnob = (abs(tp.x - HANDLE_CX) <= 35 && abs(tp.y - knobY) <= 35);
+      bool onShaft = inRect(tp.x, tp.y, HANDLE_CX - 25, HANDLE_TOP_Y - 20, 50, HANDLE_MAX_PULL + 60);
+
+      if (onKnob || onShaft) {
+        pulling = true;
+        pullStartY = tp.y;
+        pullStartOffset = knobOffset;
+        // small feedback
+        sndBeep(500, 15);
+      } else {
+        // Also allow tap on "SPIN" / handle base area as convenience
+        if (inRect(tp.x, tp.y, HANDLE_CX - 45, HANDLE_TOP_Y - 30, 90, HANDLE_BASE_Y - HANDLE_TOP_Y + 70)) {
+          pulling = true;
+          pullStartY = tp.y;
+          pullStartOffset = knobOffset;
+          sndBeep(500, 15);
+        }
+      }
+    } else {
+      // Continued touch (drag)
+      if (pulling) {
+        int16_t delta = tp.y - pullStartY;
+        int16_t newOffset = constrain(pullStartOffset + delta, 0, HANDLE_MAX_PULL);
+
+        // Only redraw if changed meaningfully (reduces flicker)
+        if (abs(newOffset - knobOffset) >= 3) {
+          knobOffset = newOffset;
+          drawHandle(knobOffset);
+          // subtle pull sound
+          if (knobOffset % 12 < 4) {
+            sndTone(300 + knobOffset * 4);
+            delay(5);
+            sndTone(0);
+          }
+        }
+      }
+    }
+
+    delay(15);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Example game: Lucky Dice (simple starter game for beginners)
+// ---------------------------------------------------------------------------
+static void drawDiceScreen(int lastRoll, int rolls, int total) {
+  // dice area
+  tft.fillRoundRect(110, 75, 100, 90, 10, TFT_WHITE);
+  tft.drawRoundRect(110, 75, 100, 90, 10, C_GOLD);
+  tft.setTextDatum(MC_DATUM);
+  if (lastRoll == 0) {
+    tft.setTextColor(0x8410, TFT_WHITE);
+    tft.drawString("?", 160, 120, 6);
+  } else {
+    tft.setTextColor(TFT_RED, TFT_WHITE);
+    tft.drawString(String(lastRoll), 160, 120, 6);
+  }
+
+  // stats
+  tft.fillRect(0, 175, 320, 20, C_BG);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(TFT_CYAN, C_BG);
+  String stats = "Rolls: " + String(rolls) + "   Total: " + String(total);
+  if (rolls > 0) stats += "   Avg: " + String((float)total / rolls, 1);
+  tft.drawString(stats, SCREEN_W / 2, 178, 2);
+
+  // ROLL button
+  tft.fillRoundRect(40, 200, 120, 34, 8, TFT_GREEN);
+  tft.drawRoundRect(40, 200, 120, 34, 8, TFT_WHITE);
+  tft.setTextColor(TFT_BLACK, TFT_GREEN);
+  tft.drawString("ROLL", 100, 217, 4);
+
+  // MENU button
+  tft.fillRoundRect(190, 200, 90, 34, 8, 0x2104);
+  tft.drawRoundRect(190, 200, 90, 34, 8, 0x8410);
+  tft.setTextColor(TFT_WHITE, 0x2104);
+  tft.drawString("MENU", 235, 217, 2);
+}
+
+static void runLuckyDice() {
+  int lastRoll = 0;
+  int rolls = 0;
+  int total = 0;
+
+  tft.fillScreen(C_BG);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(C_GOLD, C_BG);
+  tft.drawString("LUCKY DICE", SCREEN_W / 2, 10, 4);
+  tft.setTextColor(TFT_WHITE, C_BG);
+  tft.drawString("Tap ROLL to roll the dice.", SCREEN_W / 2, 44, 2);
+
+  drawDiceScreen(lastRoll, rolls, total);
+
+  bool wasPressed = false;
+  while (true) {
+    TouchPoint tp = readTouch();
+    if (!tp.pressed) { wasPressed = false; delay(20); continue; }
+    if (wasPressed) { delay(20); continue; }
+    wasPressed = true;
+
+    if (inRect(tp.x, tp.y, 190, 200, 90, 34)) {
+      sndBeep(600, 40);
+      return; // back to menu
+    }
+    if (inRect(tp.x, tp.y, 40, 200, 120, 34)) {
+      // roll animation
+      for (int i = 0; i < 10; i++) {
+        lastRoll = random(1, 7);
+        drawDiceScreen(lastRoll, rolls, total);
+        sndBeep(300 + i * 60, 30);
+        delay(50);
+      }
+      lastRoll = random(1, 7);
+      rolls++;
+      total += lastRoll;
+      sndBeep(900, 120);
+      drawDiceScreen(lastRoll, rolls, total);
+      delay(200);
+    }
+    delay(20);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Launcher menu
+// ---------------------------------------------------------------------------
+struct GameEntry {
+  const char *name;
+  const char *desc;
+  void (*run)();
+};
+
+static const GameEntry GAMES[] = {
+  {"Slot Machine", "Spin reels, win coins, hit the jackpot!", runSlotMachine},
+  {"Lucky Dice",   "Tap to roll a dice (starter example).",   runLuckyDice},
+};
+static const int GAME_COUNT = sizeof(GAMES) / sizeof(GAMES[0]);
+
+static void drawMenu() {
+  tft.fillScreen(C_BG);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(C_GOLD, C_BG);
+  tft.drawString("CYD ARCADE", SCREEN_W / 2, 8, 4);
+  tft.setTextColor(0xAD55, C_BG);
+  tft.drawString("Touch a game to play", SCREEN_W / 2, 40, 2);
+
+  for (int i = 0; i < GAME_COUNT; i++) {
+    int16_t y = 70 + i * 64;
+    tft.fillRoundRect(20, y, 280, 54, 8, 0x1082);
+    tft.drawRoundRect(20, y, 280, 54, 8, C_GOLD);
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(TFT_WHITE, 0x1082);
+    tft.drawString(GAMES[i].name, 34, y + 8, 4);
+    tft.setTextColor(0xAD55, 0x1082);
+    tft.drawString(GAMES[i].desc, 34, y + 34, 2);
+  }
+
+  tft.setTextDatum(BC_DATUM);
+  tft.setTextColor(0x8410, C_BG);
+  tft.drawString("Add more games in src/main.cpp (see README)", SCREEN_W / 2, 236, 1);
+}
+
+static int menuHit(int16_t x, int16_t y) {
+  for (int i = 0; i < GAME_COUNT; i++) {
+    int16_t gy = 70 + i * 64;
+    if (inRect(x, y, 20, gy, 280, 54)) return i;
+  }
+  return -1;
+}
+
+static void runMenu() {
+  drawMenu();
+  bool wasPressed = false;
+  while (true) {
+    TouchPoint tp = readTouch();
+    if (!tp.pressed) { wasPressed = false; delay(20); continue; }
+    if (wasPressed) { delay(20); continue; }
+    wasPressed = true;
+    int hit = menuHit(tp.x, tp.y);
+    if (hit >= 0) {
+      sndBeep(700, 50);
+      sndBeep(1000, 50);
+      GAMES[hit].run();
+      drawMenu();
+      delay(200);
+    }
+    delay(20);
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println();
-  Serial.println("CYD Slot Machine starting...");
+  Serial.println("CYD Arcade starting...");
 
   // Backlight
   pinMode(TFT_BL_PIN, OUTPUT);
@@ -1001,121 +1297,9 @@ void setup() {
   sndBeep(660, 60);
   sndBeep(880, 100);
 
-  drawUI();
-  drawFooter("Pull the handle to spin!", 0xAD55);
-
-  Serial.println("Ready. Touch the handle to play.");
+  Serial.println("Ready.");
 }
 
 void loop() {
-  sndUpdate();
-
-  // Periodic daily-refill check (works when NTP time is available).
-  static unsigned long lastDayCheck = 0;
-  if (millis() - lastDayCheck > 60000) {
-    lastDayCheck = millis();
-    maybeDailyRefill();
-  }
-
-  if (game.spinning) {
-    delay(10);
-    return;
-  }
-
-  static bool wasPressed = false;
-  static unsigned long lastTouchMs = 0;
-
-  TouchPoint tp = readTouch();
-  unsigned long now = millis();
-
-  // Basic debounce / rate limit
-  if (tp.pressed && (now - lastTouchMs < 30)) {
-    return;
-  }
-  if (tp.pressed) lastTouchMs = now;
-
-  // Handle touch release
-  if (!tp.pressed && wasPressed) {
-    wasPressed = false;
-    if (pulling) {
-      pulling = false;
-      if (knobOffset > 40) {
-        // Pulled far enough: spin!
-        doSpin();
-      } else if (knobOffset < 6) {
-        // Quick tap on handle: auto-pull + spin for convenience.
-        doSpin();
-      } else {
-        // Partial pull: spring back without spinning.
-        for (int o = knobOffset; o >= 0; o -= 10) {
-          knobOffset = o;
-          drawHandle(knobOffset);
-          delay(10);
-        }
-        knobOffset = 0;
-        drawHandle(knobOffset);
-      }
-    }
-    delay(20);
-    return;
-  }
-
-  if (!tp.pressed) {
-    wasPressed = false;
-    delay(20);
-    return;
-  }
-
-  // Touch is pressed
-  if (!wasPressed) {
-    wasPressed = true;
-
-    // If out of credits, check for reset tap in footer area
-    if (game.credits < BET_AMOUNT && inRect(tp.x, tp.y, 0, 195, 260, 45)) {
-      resetCredits();
-      delay(250);
-      return;
-    }
-
-    // Check if touch is on the knob/handle area to start pull
-    int16_t knobY = HANDLE_TOP_Y + knobOffset;
-    bool onKnob = (abs(tp.x - HANDLE_CX) <= 35 && abs(tp.y - knobY) <= 35);
-    bool onShaft = inRect(tp.x, tp.y, HANDLE_CX - 25, HANDLE_TOP_Y - 20, 50, HANDLE_MAX_PULL + 60);
-
-    if (onKnob || onShaft) {
-      pulling = true;
-      pullStartY = tp.y;
-      pullStartOffset = knobOffset;
-      // small feedback
-      sndBeep(500, 15);
-    } else {
-      // Also allow tap on "SPIN" / handle base area as convenience
-      if (inRect(tp.x, tp.y, HANDLE_CX - 45, HANDLE_TOP_Y - 30, 90, HANDLE_BASE_Y - HANDLE_TOP_Y + 70)) {
-        pulling = true;
-        pullStartY = tp.y;
-        pullStartOffset = knobOffset;
-        sndBeep(500, 15);
-      }
-    }
-  } else {
-    // Continued touch (drag)
-    if (pulling) {
-      int16_t delta = tp.y - pullStartY;
-      int16_t newOffset = constrain(pullStartOffset + delta, 0, HANDLE_MAX_PULL);
-
-      // Only redraw if changed meaningfully (reduces flicker)
-      if (abs(newOffset - knobOffset) >= 3) {
-        knobOffset = newOffset;
-        drawHandle(knobOffset);
-        // subtle pull sound
-        if (knobOffset % 12 < 4) {
-          sndTone(300 + knobOffset * 4);
-          delay(5);
-          sndTone(0);
-        }
-      }
-    }
-  }
-
-  delay(15);
+  runMenu();
 }
